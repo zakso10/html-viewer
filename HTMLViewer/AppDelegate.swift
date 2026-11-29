@@ -1,98 +1,158 @@
+
 import AppKit
 import WebKit
 import UniformTypeIdentifiers
 
 @main
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+
     private var window: NSWindow!
     private var webView: WKWebView!
-    private var hasPresentedInitialPicker = false
+    private var isReady = false
+    private var pendingURL: URL?
+
+    // MARK: - Application launch
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.setActivationPolicy(.regular)
+
         buildWindow()
         buildMenu()
+
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
 
-        // If launched directly rather than by opening an HTML document, let the
-        // user choose the page to display.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
-            guard let self, !self.hasPresentedInitialPicker else { return }
-            self.showOpenPanel()
+        isReady = true
+
+        if let url = pendingURL {
+            show(url)
+        } else {
+            DispatchQueue.main.async { [weak self] in
+                self?.showOpenPanel()
+            }
         }
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
-        if let htmlURL = urls.first(where: { Self.isHTMLFile($0) }) {
-            show(htmlURL)
+        guard let url = urls.first(where: { Self.isHTMLFile($0) }) else {
+            return
+        }
+
+        if isReady {
+            show(url)
+        } else {
+            pendingURL = url
         }
     }
 
     func application(_ sender: NSApplication, openFile filename: String) -> Bool {
         let url = URL(fileURLWithPath: filename)
-        guard Self.isHTMLFile(url) else { return false }
-        show(url)
+
+        guard Self.isHTMLFile(url) else {
+            return false
+        }
+
+        if isReady {
+            show(url)
+        } else {
+            pendingURL = url
+        }
+
         return true
     }
 
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        true
+    func applicationShouldTerminateAfterLastWindowClosed(
+        _ sender: NSApplication
+    ) -> Bool {
+        return true
     }
+
+    // MARK: - Window
 
     private func buildWindow() {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .default()
-        webView = WKWebView(frame: .zero, configuration: configuration)
-        webView.autoresizingMask = [.width, .height]
 
-        let dropView = HTMLDropView(frame: .zero)
-        dropView.autoresizingMask = [.width, .height]
-        dropView.onFileDrop = { [weak self] url in self?.show(url) }
-        dropView.addSubview(webView)
-        webView.frame = dropView.bounds
+        webView = WKWebView(
+            frame: .zero,
+            configuration: configuration
+        )
+
+        let contentView = HTMLDropView(frame: .zero)
+        contentView.onFileDrop = { [weak self] url in
+            self?.show(url)
+        }
+
         webView.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(webView)
+
         NSLayoutConstraint.activate([
-            webView.leadingAnchor.constraint(equalTo: dropView.leadingAnchor),
-            webView.trailingAnchor.constraint(equalTo: dropView.trailingAnchor),
-            webView.topAnchor.constraint(equalTo: dropView.topAnchor),
-            webView.bottomAnchor.constraint(equalTo: dropView.bottomAnchor)
+            webView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+            webView.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+            webView.topAnchor.constraint(equalTo: contentView.topAnchor),
+            webView.bottomAnchor.constraint(equalTo: contentView.bottomAnchor)
         ])
 
         window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1100, height: 760),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            styleMask: [
+                .titled,
+                .closable,
+                .miniaturizable,
+                .resizable,
+                .fullSizeContentView
+            ],
             backing: .buffered,
             defer: false
         )
+
+        window.contentView = contentView
         window.center()
+        window.isReleasedWhenClosed = false
+        window.delegate = self
+
         window.title = ""
         window.titleVisibility = .hidden
-        // Let the webpage extend behind the titlebar so the top edge reads as
-        // one continuous surface instead of a separate macOS chrome strip.
         window.titlebarAppearsTransparent = true
         window.titlebarSeparatorStyle = .none
-        window.isMovableByWindowBackground = false
+
         window.backgroundColor = .clear
-        window.contentView = dropView
+        window.isMovableByWindowBackground = false
         window.minSize = NSSize(width: 420, height: 300)
-        window.delegate = self
     }
+
+    // MARK: - Menu
 
     private func buildMenu() {
         let mainMenu = NSMenu()
+
         let appMenuItem = NSMenuItem()
         let appMenu = NSMenu()
-        appMenu.addItem(withTitle: "Quit HTML Viewer", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+
+        appMenu.addItem(
+            withTitle: "Quit HTML Viewer",
+            action: #selector(NSApplication.terminate(_:)),
+            keyEquivalent: "q"
+        )
+
         appMenuItem.submenu = appMenu
         mainMenu.addItem(appMenuItem)
 
         let fileMenuItem = NSMenuItem()
         let fileMenu = NSMenu(title: "File")
-        let openItem = NSMenuItem(title: "Open…", action: #selector(openDocument), keyEquivalent: "o")
+
+        let openItem = NSMenuItem(
+            title: "Open…",
+            action: #selector(openDocument),
+            keyEquivalent: "o"
+        )
+
         openItem.target = self
         fileMenu.addItem(openItem)
+
         fileMenuItem.submenu = fileMenu
         mainMenu.addItem(fileMenuItem)
+
         NSApp.mainMenu = mainMenu
     }
 
@@ -100,8 +160,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         showOpenPanel()
     }
 
+    // MARK: - Open HTML
+
     private func showOpenPanel() {
-        hasPresentedInitialPicker = true
+        guard window != nil else {
+            return
+        }
+
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.html]
         panel.allowsOtherFileTypes = true
@@ -110,19 +175,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         panel.allowsMultipleSelection = false
         panel.prompt = "Open"
         panel.message = "Choose an HTML page to display"
-        panel.begin { [weak self] response in
-            guard response == .OK, let url = panel.url else { return }
+
+        panel.beginSheetModal(for: window) { [weak self] response in
+            guard response == .OK, let url = panel.url else {
+                return
+            }
+
             self?.show(url)
         }
     }
 
     private func show(_ url: URL) {
-        guard Self.isHTMLFile(url) else { return }
-        hasPresentedInitialPicker = true
-        if window == nil { buildWindow() }
+        guard Self.isHTMLFile(url) else {
+            return
+        }
+
+        if window == nil {
+            buildWindow()
+        }
+
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
-        webView.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
+
+        webView.loadFileURL(
+            url,
+            allowingReadAccessTo: url.deletingLastPathComponent()
+        )
     }
 
     private static func isHTMLFile(_ url: URL) -> Bool {
@@ -131,7 +209,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 }
 
+// MARK: - Drag and drop
+
 private final class HTMLDropView: NSView {
+
     var onFileDrop: ((URL) -> Void)?
 
     override init(frame frameRect: NSRect) {
@@ -145,22 +226,28 @@ private final class HTMLDropView: NSView {
     }
 
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        guard firstHTMLURL(from: sender) != nil else { return [] }
-        return .copy
+        return firstHTMLURL(from: sender) != nil ? .copy : []
     }
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        guard let url = firstHTMLURL(from: sender) else { return false }
+        guard let url = firstHTMLURL(from: sender) else {
+            return false
+        }
+
         onFileDrop?(url)
         return true
     }
 
     private func firstHTMLURL(from sender: NSDraggingInfo) -> URL? {
-        guard let objects = sender.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] else {
+        guard let urls = sender.draggingPasteboard.readObjects(
+            forClasses: [NSURL.self],
+            options: [.urlReadingFileURLsOnly: true]
+        ) as? [URL] else {
             return nil
         }
-        return objects.first { url in
-            let ext = url.pathExtension.lowercased()
+
+        return urls.first {
+            let ext = $0.pathExtension.lowercased()
             return ext == "html" || ext == "htm"
         }
     }
