@@ -38,7 +38,14 @@ jobs:
           ditto -c -k --sequesterRsrc --keepParent \
             "$APP" "$RUNNER_TEMP/HTML-Viewer-macOS.zip"
 
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: HTML-Viewer-macOS
+          path: ${{ runner.temp }}/HTML-Viewer-macOS.zip
+
       - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
           files: ${{ runner.temp }}/HTML-Viewer-macOS.zip
