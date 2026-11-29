@@ -24,16 +24,17 @@ jobs:
             -project HTMLViewer.xcodeproj \
             -target "HTML Viewer" \
             -configuration Release \
-            -destination 'platform=macOS' \
-            -derivedDataPath "$RUNNER_TEMP/Build" \
+            -sdk macosx \
+            CONFIGURATION_BUILD_DIR="$RUNNER_TEMP/Build/Products/Release" \
             ARCHS='arm64 x86_64' \
             ONLY_ACTIVE_ARCH=NO \
             CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
             build
 
       - name: Package application
         run: |
-          APP="$RUNNER_TEMP/Build/Build/Products/Release/HTML Viewer.app"
+          APP="$RUNNER_TEMP/Build/Products/Release/HTML Viewer.app"
           test -d "$APP"
           ditto -c -k --sequesterRsrc --keepParent \
             "$APP" "$RUNNER_TEMP/HTML-Viewer-macOS.zip"
@@ -43,6 +44,7 @@ jobs:
         with:
           name: HTML-Viewer-macOS
           path: ${{ runner.temp }}/HTML-Viewer-macOS.zip
+          retention-days: 30
 
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/')
