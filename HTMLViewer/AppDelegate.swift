@@ -3,7 +3,26 @@ import AppKit
 import WebKit
 import UniformTypeIdentifiers
 
+// MARK: - Application Entry Point
+
 @main
+enum HTMLViewerApplication {
+
+    static func main() {
+        let application = NSApplication.shared
+        let delegate = AppDelegate()
+
+        application.setActivationPolicy(.regular)
+        application.delegate = delegate
+
+        withExtendedLifetime(delegate) {
+            application.run()
+        }
+    }
+}
+
+// MARK: - Application Delegate
+
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private var window: NSWindow!
@@ -11,21 +30,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var isReady = false
     private var pendingURL: URL?
 
-    // MARK: - Application launch
+    // MARK: Application Launch
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        NSApp.setActivationPolicy(.regular)
-
         buildWindow()
         buildMenu()
 
-        window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        showWindow()
 
         isReady = true
 
         if let url = pendingURL {
-            show(url)
+            showHTMLFile(url)
         } else {
             DispatchQueue.main.async { [weak self] in
                 self?.showOpenPanel()
@@ -33,32 +49,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
-    func application(_ application: NSApplication, open urls: [URL]) {
+    func application(
+        _ application: NSApplication,
+        open urls: [URL]
+    ) {
         guard let url = urls.first(where: { Self.isHTMLFile($0) }) else {
             return
         }
 
-        if isReady {
-            show(url)
-        } else {
-            pendingURL = url
-        }
+        handleIncomingFile(url)
     }
 
-    func application(_ sender: NSApplication, openFile filename: String) -> Bool {
+    func application(
+        _ sender: NSApplication,
+        openFile filename: String
+    ) -> Bool {
+
         let url = URL(fileURLWithPath: filename)
 
         guard Self.isHTMLFile(url) else {
             return false
         }
 
-        if isReady {
-            show(url)
-        } else {
+        handleIncomingFile(url)
+        return true
+    }
+
+    private func handleIncomingFile(_ url: URL) {
+        guard isReady else {
             pendingURL = url
+            return
         }
 
-        return true
+        showHTMLFile(url)
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(
@@ -67,11 +90,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return true
     }
 
-    // MARK: - Window
+    // MARK: Window Creation
 
     private func buildWindow() {
+
         let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = .default()
 
         webView = WKWebView(
             frame: .zero,
@@ -79,22 +102,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         )
 
         let contentView = HTMLDropView(frame: .zero)
+
         contentView.onFileDrop = { [weak self] url in
-            self?.show(url)
+            self?.showHTMLFile(url)
         }
 
         webView.translatesAutoresizingMaskIntoConstraints = false
+
         contentView.addSubview(webView)
 
         NSLayoutConstraint.activate([
-            webView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
-            webView.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
-            webView.topAnchor.constraint(equalTo: contentView.topAnchor),
-            webView.bottomAnchor.constraint(equalTo: contentView.bottomAnchor)
+            webView.leadingAnchor.constraint(
+                equalTo: contentView.leadingAnchor
+            ),
+            webView.trailingAnchor.constraint(
+                equalTo: contentView.trailingAnchor
+            ),
+            webView.topAnchor.constraint(
+                equalTo: contentView.topAnchor
+            ),
+            webView.bottomAnchor.constraint(
+                equalTo: contentView.bottomAnchor
+            )
         ])
 
         window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 1100, height: 760),
+            contentRect: NSRect(
+                x: 0,
+                y: 0,
+                width: 1100,
+                height: 760
+            ),
             styleMask: [
                 .titled,
                 .closable,
@@ -108,22 +146,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         window.contentView = contentView
         window.center()
-        window.isReleasedWhenClosed = false
         window.delegate = self
+        window.isReleasedWhenClosed = false
 
-        window.title = ""
+        window.title = "HTML Viewer"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.titlebarSeparatorStyle = .none
 
         window.backgroundColor = .clear
-        window.isMovableByWindowBackground = false
         window.minSize = NSSize(width: 420, height: 300)
     }
 
-    // MARK: - Menu
+    private func showWindow() {
+        guard window != nil else {
+            return
+        }
+
+        window.makeKeyAndOrderFront(nil)
+        window.orderFrontRegardless()
+
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    // MARK: Menu
 
     private func buildMenu() {
+
         let mainMenu = NSMenu()
 
         let appMenuItem = NSMenuItem()
@@ -148,6 +197,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         )
 
         openItem.target = self
+
         fileMenu.addItem(openItem)
 
         fileMenuItem.submenu = fileMenu
@@ -160,42 +210,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         showOpenPanel()
     }
 
-    // MARK: - Open HTML
+    // MARK: HTML File Selection
 
     private func showOpenPanel() {
+
         guard window != nil else {
             return
         }
 
         let panel = NSOpenPanel()
+
         panel.allowedContentTypes = [.html]
         panel.allowsOtherFileTypes = true
         panel.canChooseDirectories = false
         panel.canChooseFiles = true
         panel.allowsMultipleSelection = false
+
         panel.prompt = "Open"
-        panel.message = "Choose an HTML page to display"
+        panel.message = "Choose an HTML document"
 
         panel.beginSheetModal(for: window) { [weak self] response in
-            guard response == .OK, let url = panel.url else {
+
+            guard response == .OK,
+                  let url = panel.url else {
                 return
             }
 
-            self?.show(url)
+            self?.showHTMLFile(url)
         }
     }
 
-    private func show(_ url: URL) {
+    // MARK: HTML Display
+
+    private func showHTMLFile(_ url: URL) {
+
         guard Self.isHTMLFile(url) else {
             return
         }
 
-        if window == nil {
-            buildWindow()
-        }
-
-        window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        showWindow()
 
         webView.loadFileURL(
             url,
@@ -204,12 +257,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private static func isHTMLFile(_ url: URL) -> Bool {
-        let ext = url.pathExtension.lowercased()
-        return ext == "html" || ext == "htm"
+
+        let extensionName = url.pathExtension.lowercased()
+
+        return extensionName == "html" || extensionName == "htm"
     }
 }
 
-// MARK: - Drag and drop
+// MARK: - Drag and Drop
 
 private final class HTMLDropView: NSView {
 
@@ -217,28 +272,40 @@ private final class HTMLDropView: NSView {
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
+
         registerForDraggedTypes([.fileURL])
     }
 
     required init?(coder: NSCoder) {
         super.init(coder: coder)
+
         registerForDraggedTypes([.fileURL])
     }
 
-    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+    override func draggingEntered(
+        _ sender: NSDraggingInfo
+    ) -> NSDragOperation {
+
         return firstHTMLURL(from: sender) != nil ? .copy : []
     }
 
-    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+    override func performDragOperation(
+        _ sender: NSDraggingInfo
+    ) -> Bool {
+
         guard let url = firstHTMLURL(from: sender) else {
             return false
         }
 
         onFileDrop?(url)
+
         return true
     }
 
-    private func firstHTMLURL(from sender: NSDraggingInfo) -> URL? {
+    private func firstHTMLURL(
+        from sender: NSDraggingInfo
+    ) -> URL? {
+
         guard let urls = sender.draggingPasteboard.readObjects(
             forClasses: [NSURL.self],
             options: [.urlReadingFileURLsOnly: true]
@@ -247,8 +314,14 @@ private final class HTMLDropView: NSView {
         }
 
         return urls.first {
-            let ext = $0.pathExtension.lowercased()
-            return ext == "html" || ext == "htm"
+            Self.isHTMLFile($0)
         }
+    }
+
+    private static func isHTMLFile(_ url: URL) -> Bool {
+
+        let extensionName = url.pathExtension.lowercased()
+
+        return extensionName == "html" || extensionName == "htm"
     }
 }
