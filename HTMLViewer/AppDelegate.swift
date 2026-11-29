@@ -15,7 +15,6 @@ enum HTMLViewerApplication {
         application.setActivationPolicy(.regular)
         application.delegate = delegate
 
-        // Keep the delegate alive for the entire application lifetime.
         withExtendedLifetime(delegate) {
             application.run()
         }
@@ -31,7 +30,6 @@ final class AppDelegate: NSObject,
 
     private var window: NSWindow?
     private var webView: WKWebView?
-
     private var isReady = false
     private var pendingURL: URL?
 
@@ -62,10 +60,10 @@ final class AppDelegate: NSObject,
     func applicationShouldTerminateAfterLastWindowClosed(
         _ sender: NSApplication
     ) -> Bool {
-        return true
+        true
     }
 
-    // MARK: Opening Files Through Finder
+    // MARK: Finder File Opening
 
     func application(
         _ application: NSApplication,
@@ -104,7 +102,6 @@ final class AppDelegate: NSObject,
     // MARK: Window Creation
 
     private func buildWindow() {
-
         let configuration = WKWebViewConfiguration()
 
         let browser = WKWebView(
@@ -161,17 +158,13 @@ final class AppDelegate: NSObject,
         newWindow.delegate = self
         newWindow.isReleasedWhenClosed = false
 
-        // Minimal transparent macOS title bar.
         newWindow.title = "HTML Viewer"
         newWindow.titleVisibility = .hidden
         newWindow.titlebarAppearsTransparent = true
         newWindow.titlebarSeparatorStyle = .none
 
         newWindow.backgroundColor = .windowBackgroundColor
-        newWindow.minSize = NSSize(
-            width: 420,
-            height: 300
-        )
+        newWindow.minSize = NSSize(width: 420, height: 300)
 
         self.webView = browser
         self.window = newWindow
@@ -189,35 +182,31 @@ final class AppDelegate: NSObject,
     // MARK: Menu Bar
 
     private func buildMenu() {
-
         let mainMenu = NSMenu()
 
-        // Application menu.
-        let applicationMenuItem = NSMenuItem()
-        let applicationMenu = NSMenu(title: "HTML Viewer")
+        let appMenuItem = NSMenuItem()
+        let appMenu = NSMenu(title: "HTML Viewer")
 
-        applicationMenu.addItem(
-            withTitle: "About HTML Viewer",
+        let aboutItem = NSMenuItem(
+            title: "About HTML Viewer",
             action: #selector(showAbout),
             keyEquivalent: ""
         )
+        aboutItem.target = self
+        appMenu.addItem(aboutItem)
 
-        applicationMenu.addItem(
-            NSMenuItem.separator()
-        )
+        appMenu.addItem(NSMenuItem.separator())
 
-        applicationMenu.addItem(
+        appMenu.addItem(
             withTitle: "Quit HTML Viewer",
             action: #selector(NSApplication.terminate(_:)),
             keyEquivalent: "q"
         )
 
-        applicationMenuItem.title = "HTML Viewer"
-        applicationMenuItem.submenu = applicationMenu
+        appMenuItem.title = "HTML Viewer"
+        appMenuItem.submenu = appMenu
+        mainMenu.addItem(appMenuItem)
 
-        mainMenu.addItem(applicationMenuItem)
-
-        // File menu.
         let fileMenuItem = NSMenuItem()
         let fileMenu = NSMenu(title: "File")
 
@@ -226,7 +215,6 @@ final class AppDelegate: NSObject,
             action: #selector(openDocument),
             keyEquivalent: "o"
         )
-
         openItem.target = self
 
         fileMenu.addItem(openItem)
@@ -242,7 +230,6 @@ final class AppDelegate: NSObject,
     }
 
     @objc private func showAbout() {
-
         let alert = NSAlert()
 
         alert.messageText = "HTML Viewer"
@@ -253,26 +240,19 @@ final class AppDelegate: NSObject,
         alert.runModal()
     }
 
-    // MARK: HTML File Selection
+    // MARK: File Selection
 
     private func showOpenPanel() {
-
         guard let window = window else {
             return
         }
 
         let panel = NSOpenPanel()
 
-        // Recognise both .html and .htm.
-        let htmType = UTType(
-            filenameExtension: "htm",
-            conformingTo: .html
-        ) ?? .html
-
-        panel.allowedContentTypes = [
-            .html,
-            htmType
-        ]
+        // Accept files and validate their extensions ourselves.
+        // This avoids relying on a nonexistent UTType.htm constant.
+        panel.allowedContentTypes = [.item]
+        panel.allowsOtherFileTypes = true
 
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
@@ -282,17 +262,8 @@ final class AppDelegate: NSObject,
         panel.message = "Choose an HTML document"
 
         panel.beginSheetModal(for: window) { [weak self] response in
-
             guard response == .OK,
                   let url = panel.url else {
-                return
-            }
-
-            guard Self.isHTMLFile(url) else {
-                self?.showError(
-                    title: "Unsupported File",
-                    message: "Please select an .html or .htm document."
-                )
                 return
             }
 
@@ -303,11 +274,10 @@ final class AppDelegate: NSObject,
     // MARK: HTML Loading
 
     private func showHTMLFile(_ url: URL) {
-
         guard Self.isHTMLFile(url) else {
             showError(
                 title: "Unsupported File",
-                message: "HTML Viewer can only open .html and .htm files."
+                message: "HTML Viewer only supports .html and .htm files."
             )
             return
         }
@@ -326,8 +296,6 @@ final class AppDelegate: NSObject,
 
         showWindow()
 
-        // Allow access to neighbouring CSS, JavaScript,
-        // images and other local resources.
         webView.loadFileURL(
             url,
             allowingReadAccessTo: url.deletingLastPathComponent()
@@ -335,15 +303,13 @@ final class AppDelegate: NSObject,
     }
 
     private static func isHTMLFile(_ url: URL) -> Bool {
-
         guard url.isFileURL else {
             return false
         }
 
-        let fileExtension = url.pathExtension.lowercased()
+        let ext = url.pathExtension.lowercased()
 
-        return fileExtension == "html" ||
-               fileExtension == "htm"
+        return ext == "html" || ext == "htm"
     }
 
     // MARK: WebKit Error Handling
@@ -365,10 +331,8 @@ final class AppDelegate: NSObject,
     }
 
     private func handleNavigationError(_ error: Error) {
-
         let nsError = error as NSError
 
-        // Ignore normal navigation cancellations.
         guard nsError.code != NSURLErrorCancelled else {
             return
         }
@@ -381,11 +345,7 @@ final class AppDelegate: NSObject,
 
     // MARK: Error Dialog
 
-    private func showError(
-        title: String,
-        message: String
-    ) {
-
+    private func showError(title: String, message: String) {
         let alert = NSAlert()
 
         alert.messageText = title
@@ -397,7 +357,7 @@ final class AppDelegate: NSObject,
     }
 }
 
-// MARK: - HTML Drag and Drop
+// MARK: - Drag and Drop
 
 private final class HTMLDropView: NSView {
 
@@ -405,69 +365,50 @@ private final class HTMLDropView: NSView {
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
-
-        registerForDraggedTypes([
-            .fileURL
-        ])
+        registerForDraggedTypes([.fileURL])
     }
 
     required init?(coder: NSCoder) {
         super.init(coder: coder)
-
-        registerForDraggedTypes([
-            .fileURL
-        ])
+        registerForDraggedTypes([.fileURL])
     }
 
     override func draggingEntered(
         _ sender: NSDraggingInfo
     ) -> NSDragOperation {
-
-        return firstHTMLURL(from: sender) != nil
-            ? .copy
-            : []
+        firstHTMLURL(from: sender) != nil ? .copy : []
     }
 
     override func draggingUpdated(
         _ sender: NSDraggingInfo
     ) -> NSDragOperation {
-
-        return firstHTMLURL(from: sender) != nil
-            ? .copy
-            : []
+        firstHTMLURL(from: sender) != nil ? .copy : []
     }
 
     override func performDragOperation(
         _ sender: NSDraggingInfo
     ) -> Bool {
-
         guard let url = firstHTMLURL(from: sender) else {
             return false
         }
 
         onFileDrop?(url)
-
         return true
     }
 
     private func firstHTMLURL(
         from sender: NSDraggingInfo
     ) -> URL? {
-
         guard let urls = sender.draggingPasteboard.readObjects(
             forClasses: [NSURL.self],
-            options: [
-                .urlReadingFileURLsOnly: true
-            ]
+            options: [.urlReadingFileURLsOnly: true]
         ) as? [URL] else {
             return nil
         }
 
         return urls.first {
-            let fileExtension = $0.pathExtension.lowercased()
-
-            return fileExtension == "html" ||
-                   fileExtension == "htm"
+            let ext = $0.pathExtension.lowercased()
+            return ext == "html" || ext == "htm"
         }
     }
 }
